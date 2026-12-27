@@ -1,5 +1,6 @@
 /**
- * Pure helpers for multi-site profile resolution and frontmatter WordPress metadata parsing.
+ * Pure helpers for multi-site profile resolution, WordPress endpoints, dates,
+ * and frontmatter metadata parsing.
  */
 
 export interface WordPressSiteProfile {
@@ -19,10 +20,14 @@ export interface ResolvedSite {
 	appPassword: string;
 }
 
+export type WordPressPostStatus = "draft" | "publish" | "future" | "pending" | "private";
+
 export interface WordPressFrontmatterMeta {
 	postId?: number;
 	siteName?: string;
-	status?: "draft" | "publish" | "pending" | "private";
+	postType: string; // "post" | "page" | custom REST base
+	status?: WordPressPostStatus;
+	date?: string; // ISO-8601 local/UTC date string for WordPress scheduling
 	slug?: string;
 	excerpt?: string;
 	categories: string[];
@@ -32,7 +37,20 @@ export interface WordPressFrontmatterMeta {
 	seoKeyword?: string;
 }
 
-const VALID_STATUSES = new Set(["draft", "publish", "pending", "private"]);
+export interface CachedMediaEntry {
+	id: number;
+	url: string;
+	mtime: number;
+	size: number;
+}
+
+const VALID_STATUSES = new Set<WordPressPostStatus>([
+	"draft",
+	"publish",
+	"future",
+	"pending",
+	"private",
+]);
 
 function normalizeTag(tag: string): string {
 	return tag.trim().replace(/^#/, "").toLowerCase();
@@ -58,21 +76,70 @@ function parseStringList(value: unknown): string[] {
 	return [];
 }
 
+/**
+ * Normalizes frontmatter date input to WordPress ISO-8601 format (YYYY-MM-DDTHH:mm:ss).
+ * Accepts "YYYY-MM-DD", "YYYY-MM-DD HH:mm", "YYYY-MM-DDTHH:mm:ss", or Date objects.
+ */
+export function normalizeWpDate(value: unknown): string | undefined {
+	if (!value) return undefined;
+	if (value instanceof Date && !Number.isNaN(value.getTime())) {
+		return value.toISOString().slice(0, 19);
+	}
+	const s = String(value).trim();
+	if (!s) return undefined;
+	if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+		return `${s}T09:00:00`;
+	}
+	const hmMatch = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/);
+	if (hmMatch) {
+		return `${hmMatch[1]}T${hmMatch[2]}:00`;
+	}
+	const hmsMatch = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/);
+	if (hmsMatch) {
+		return `${hmsMatch[1]}T${hmsMatch[2]}`;
+	}
+	return undefined;
+}
+
+/**
+ * Maps wp_type ("post", "page", or custom REST base) to the WordPress REST collection slug.
+ */
+export function restEndpointForType(postType: string): string {
+	const cleaned = postType.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+	if (!cleaned || cleaned === "post" || cleaned === "posts") return "posts";
+	if (cleaned === "page" || cleaned === "pages") return "pages";
+	return cleaned;
+}
+
+export function mediaCacheKey(baseUrl: string, filePath: string): string {
+	return `${baseUrl.replace(/\/+$/, "").toLowerCase()}::${filePath}`;
+}
+
 export function parseWordPressFrontmatter(
 	fm: Record<string, unknown>
 ): WordPressFrontmatterMeta {
 	let postId: number | undefined;
-	if (fm.wp_post_id !== undefined && fm.wp_post_id !== null && String(fm.wp_post_id).trim() !== "") {
+	if (
+		fm.wp_post_id !== undefined &&
+		fm.wp_post_id !== null &&
+		String(fm.wp_post_id).trim() !== ""
+	) {
 		const parsed = Number(fm.wp_post_id);
 		if (Number.isInteger(parsed) && parsed > 0) {
 			postId = parsed;
 		}
 	}
 
-	const rawStatus = typeof fm.wp_status === "string" ? fm.wp_status.trim().toLowerCase() : "";
-	const status = VALID_STATUSES.has(rawStatus)
-		? (rawStatus as "draft" | "publish" | "pending" | "private")
+	const rawStatus =
+		typeof fm.wp_status === "string" ? fm.wp_status.trim().toLowerCase() : "";
+	const status = VALID_STATUSES.has(rawStatus as WordPressPostStatus)
+		? (rawStatus as WordPressPostStatus)
 		: undefined;
+
+	const rawType = typeof fm.wp_type === "string" ? fm.wp_type.trim().toLowerCase() : "";
+	const postType = rawType ? rawType.replace(/[^a-z0-9_-]/g, "") || "post" : "post";
+
+	const date = normalizeWpDate(fm.wp_date);
 
 	const siteName =
 		typeof fm.wp_site === "string" && fm.wp_site.trim() ? fm.wp_site.trim() : undefined;
@@ -99,7 +166,9 @@ export function parseWordPressFrontmatter(
 	return {
 		postId,
 		siteName,
+		postType,
 		status,
+		date,
 		slug,
 		excerpt,
 		categories: parseStringList(fm.wp_categories),
@@ -146,7 +215,7 @@ export function resolveWordPressSite(
 ): { site: ResolvedSite | null; error?: string } {
 	if (explicitSiteName) {
 		const target = explicitSiteName.trim().toLowerCase();
-		if (target === "default") {
+		if (target === "default" || target === "default site") {
 			return { site: defaultSite };
 		}
 		const found = profiles.find((p) => p.name.trim().toLowerCase() === target);
