@@ -9,6 +9,7 @@ import {
 	requestUrl,
 	arrayBufferToBase64,
 } from "obsidian";
+import { extractBody, markdownToHtml } from "./markdown";
 
 interface PublishSettings {
 	backend: "wordpress" | "webhook";
@@ -27,7 +28,7 @@ const DEFAULT_SETTINGS: PublishSettings = {
 	wpAppPassword: "",
 	webhookDraftUrl: "",
 	webhookQueueUrl: "",
-	postFinalMarker: "**Post final :**",
+	postFinalMarker: "",
 };
 
 interface ParsedNote {
@@ -70,7 +71,7 @@ export default class PublishToWordPressPlugin extends Plugin {
 			if (this.settings.backend === "webhook") {
 				menu.addItem((item) =>
 					item
-						.setTitle("Queue to targets (cibles)")
+						.setTitle("Queue to targets")
 						.setIcon("calendar")
 						.onClick(() => this.queueTargets())
 				);
@@ -112,33 +113,27 @@ export default class PublishToWordPressPlugin extends Plugin {
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
 
 		const marker = this.settings.postFinalMarker;
-		const idx = raw.indexOf(marker);
-		if (idx === -1) {
+		const post = extractBody(raw, marker);
+		if (post === null) {
 			new Notice(`Marker not found in note: ${marker}`);
 			return null;
 		}
 
-		const post = raw.slice(idx + marker.length);
-		const lines = post.split("\n").filter((l) => !l.trim().startsWith("### Bloc"));
-		const bodyTxt = lines
-			.join("\n")
-			.trim()
-			.replace(/\*\(([^*]*)\)\*/g, "<em>($1)</em>")
-			.replace(/&/g, "&amp;");
-		const paras = bodyTxt
-			.split(/\n\s*\n/)
-			.map((p) => p.trim())
-			.filter(Boolean);
-		const html = paras.map((p) => "<p>" + p.replace(/\n/g, "<br>\n") + "</p>").join("\n");
+		const html = markdownToHtml(post);
+		if (!html.trim()) {
+			new Notice("Nothing to publish (note body is empty).");
+			return null;
+		}
 
 		const title =
 			(fm.wp_title as string) || file.basename.replace(/^Sujet — /, "");
 
 		let cibles: string[] = [];
-		if (fm.cibles) {
-			cibles = Array.isArray(fm.cibles)
-				? fm.cibles.map(String)
-				: [String(fm.cibles)];
+		const rawTargets: unknown = fm.targets ?? fm.cibles;
+		if (rawTargets) {
+			cibles = Array.isArray(rawTargets)
+				? rawTargets.map(String)
+				: [String(rawTargets)];
 		}
 
 		let imageName: string | null = fm.image
@@ -164,6 +159,32 @@ export default class PublishToWordPressPlugin extends Plugin {
 			await this.publishToWordPress(note);
 		} else {
 			await this.publishViaWebhook(note);
+		}
+	}
+
+	async testWordPressConnection() {
+		const { wpSiteUrl, wpUsername, wpAppPassword } = this.settings;
+		if (!wpSiteUrl || !wpUsername || !wpAppPassword) {
+			new Notice(
+				"Configure WordPress site URL, username and application password first."
+			);
+			return;
+		}
+		const base = wpSiteUrl.replace(/\/+$/, "");
+		const auth = "Basic " + btoa(`${wpUsername}:${wpAppPassword}`);
+		new Notice("Testing WordPress connection…");
+		try {
+			const res = await requestUrl({
+				url: `${base}/wp-json/wp/v2/users/me`,
+				method: "GET",
+				headers: { Authorization: auth },
+			});
+			const user = res.json as { name?: string; slug?: string } | undefined;
+			new Notice(`✅ Connected as ${user?.name || user?.slug || wpUsername}.`);
+		} catch (e) {
+			new Notice(
+				"⛔ Connection failed: " + (e instanceof Error ? e.message : String(e))
+			);
 		}
 	}
 
@@ -246,7 +267,7 @@ export default class PublishToWordPressPlugin extends Plugin {
 		const note = await this.parseActiveNote();
 		if (!note) return;
 		if (!note.cibles.length) {
-			new Notice("No 'cibles' in frontmatter.");
+			new Notice("No 'targets' (or 'cibles') in frontmatter.");
 			return;
 		}
 		const url = this.settings.webhookQueueUrl;
@@ -339,6 +360,14 @@ class PublishSettingTab extends PluginSettingTab {
 					});
 					t.inputEl.type = "password";
 				});
+			new Setting(containerEl)
+				.setName("Test connection")
+				.setDesc("Verify your WordPress URL, username and Application Password.")
+				.addButton((b) =>
+					b.setButtonText("Test connection").onClick(async () => {
+						await this.plugin.testWordPressConnection();
+					})
+				);
 		} else {
 			new Setting(containerEl).setName("Draft webhook URL").addText((t) =>
 				t.setValue(this.plugin.settings.webhookDraftUrl).onChange(async (v) => {
@@ -355,13 +384,18 @@ class PublishSettingTab extends PluginSettingTab {
 		}
 
 		new Setting(containerEl)
-			.setName("« Post final » marker")
-			.setDesc("The note body is read after this text.")
+			.setName("Body start marker (optional)")
+			.setDesc(
+				"Leave empty to publish the whole note. If set (e.g. **Final post:**), only content after this line is published."
+			)
 			.addText((t) =>
-				t.setValue(this.plugin.settings.postFinalMarker).onChange(async (v) => {
-					this.plugin.settings.postFinalMarker = v;
-					await this.plugin.saveSettings();
-				})
+				t
+					.setPlaceholder("Leave empty for whole note")
+					.setValue(this.plugin.settings.postFinalMarker)
+					.onChange(async (v) => {
+						this.plugin.settings.postFinalMarker = v;
+						await this.plugin.saveSettings();
+					})
 			);
 	}
 }
