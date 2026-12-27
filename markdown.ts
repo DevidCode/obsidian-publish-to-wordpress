@@ -3,6 +3,14 @@
  * Keeps output clean and predictable without obfuscated or unsafe HTML generation.
  */
 
+export interface MarkdownRenderOptions {
+	/** Map from raw embed target (as written in ![[target]]) to uploaded WordPress media URL. */
+	imageUrls?: Record<string, string>;
+}
+
+const IMAGE_EMBED_RE = /!\[\[([^\]|]+?\.(?:png|jpe?g|webp|gif))(?:\|([^\]]*))?\]\]/gi;
+const STANDALONE_IMAGE_RE = /^!\[\[([^\]|]+?\.(?:png|jpe?g|webp|gif))(?:\|([^\]]*))?\]\]$/i;
+
 export function stripFrontmatter(raw: string): string {
 	return raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
 }
@@ -17,6 +25,24 @@ export function extractBody(raw: string, marker: string): string | null {
 	return stripFrontmatter(raw);
 }
 
+/**
+ * Extracts unique embedded image targets (![[file.png]] or ![[dir/file.jpg|alt]]) from Markdown body.
+ */
+export function extractInlineImageNames(body: string): string[] {
+	const seen = new Set<string>();
+	const result: string[] = [];
+	const re = new RegExp(IMAGE_EMBED_RE.source, "gi");
+	let match: RegExpExecArray | null;
+	while ((match = re.exec(body)) !== null) {
+		const target = match[1].trim();
+		if (target && !seen.has(target)) {
+			seen.add(target);
+			result.push(target);
+		}
+	}
+	return result;
+}
+
 function escapeHtml(text: string): string {
 	return text
 		.replace(/&/g, "&amp;")
@@ -29,19 +55,41 @@ function isSafeUrl(url: string): boolean {
 	return /^(https?:\/\/|mailto:)/i.test(url.trim());
 }
 
-function renderInline(text: string): string {
-	// Protect inline code spans first so formatting inside code is untouched.
-	const codeSpans: string[] = [];
-	let out = text.replace(/`([^`]+)`/g, (_m, code: string) => {
-		const idx = codeSpans.length;
-		codeSpans.push(`<code>${escapeHtml(code)}</code>`);
-		return `\u0000CODE${idx}\u0000`;
-	});
+function buildImgTag(target: string, rawAlt: string | undefined, imageUrls?: Record<string, string>): string {
+	const url = imageUrls?.[target.trim()];
+	if (!url || !isSafeUrl(url)) return "";
+	// Obsidian uses |600 or |600x400 for width hints; ignore numeric-only alt text.
+	const trimmedAlt = (rawAlt ?? "").trim();
+	const alt = trimmedAlt && !/^\d+(x\d+)?$/i.test(trimmedAlt) ? trimmedAlt : "";
+	return `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" />`;
+}
+
+function renderInline(text: string, options?: MarkdownRenderOptions): string {
+	const tokens: string[] = [];
+	const pushToken = (html: string): string => {
+		const idx = tokens.length;
+		tokens.push(html);
+		return `\u0000TOK${idx}\u0000`;
+	};
+
+	// 1. Protect inline code spans first so formatting inside code is untouched.
+	let out = text.replace(/`([^`]+)`/g, (_m, code: string) =>
+		pushToken(`<code>${escapeHtml(code)}</code>`)
+	);
+
+	// 2. Replace Obsidian image embeds ![[file.png|alt]] before escaping HTML.
+	out = out.replace(
+		new RegExp(IMAGE_EMBED_RE.source, "gi"),
+		(_m, target: string, rawAlt?: string) => {
+			const img = buildImgTag(target, rawAlt, options?.imageUrls);
+			return img ? pushToken(img) : "";
+		}
+	);
+
+	// Strip non-image embeds (![[Some Note]])
+	out = out.replace(/!\[\[[^\]]+\]\]/g, "");
 
 	out = escapeHtml(out);
-
-	// Obsidian image embeds ![[file.png]] are handled as featured image or stripped from body text.
-	out = out.replace(/!\[\[[^\]]+\]\]/g, "");
 
 	// Obsidian wikilinks: [[Target|Alias]] -> Alias, [[Target]] -> Target.
 	out = out.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2");
@@ -65,13 +113,13 @@ function renderInline(text: string): string {
 	out = out.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
 	out = out.replace(/~~([^~]+)~~/g, "<del>$1</del>");
 
-	// Restore inline code spans.
-	out = out.replace(/\u0000CODE(\d+)\u0000/g, (_m, idx: string) => codeSpans[Number(idx)] ?? "");
+	// Restore protected HTML tokens (inline code and resolved images).
+	out = out.replace(/\u0000TOK(\d+)\u0000/g, (_m, idx: string) => tokens[Number(idx)] ?? "");
 
 	return out;
 }
 
-export function markdownToHtml(body: string): string {
+export function markdownToHtml(body: string, options?: MarkdownRenderOptions): string {
 	const rawLines = body.replace(/\r\n/g, "\n").split("\n");
 	const lines = rawLines.filter((l) => !l.trim().startsWith("### Bloc"));
 
@@ -88,7 +136,18 @@ export function markdownToHtml(body: string): string {
 			continue;
 		}
 
-		// Standalone image embed line (avoid empty <p></p>)
+		// Standalone Obsidian image embed line
+		const standaloneImg = trimmed.match(STANDALONE_IMAGE_RE);
+		if (standaloneImg) {
+			const img = buildImgTag(standaloneImg[1], standaloneImg[2], options?.imageUrls);
+			if (img) {
+				blocks.push(`<figure class="wp-block-image">${img}</figure>`);
+			}
+			i++;
+			continue;
+		}
+
+		// Standalone non-image embed line
 		if (/^!\[\[[^\]]+\]\]$/.test(trimmed)) {
 			i++;
 			continue;
@@ -118,7 +177,7 @@ export function markdownToHtml(body: string): string {
 		const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
 		if (headingMatch) {
 			const level = headingMatch[1].length;
-			blocks.push(`<h${level}>${renderInline(headingMatch[2].trim())}</h${level}>`);
+			blocks.push(`<h${level}>${renderInline(headingMatch[2].trim(), options)}</h${level}>`);
 			i++;
 			continue;
 		}
@@ -130,7 +189,7 @@ export function markdownToHtml(body: string): string {
 				quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
 				i++;
 			}
-			const inner = quoteLines.map((l) => renderInline(l)).join("<br>\n");
+			const inner = quoteLines.map((l) => renderInline(l, options)).join("<br>\n");
 			blocks.push(`<blockquote><p>${inner}</p></blockquote>`);
 			continue;
 		}
@@ -140,7 +199,7 @@ export function markdownToHtml(body: string): string {
 			const items: string[] = [];
 			while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
 				const itemText = lines[i].trim().replace(/^[-*+]\s+/, "");
-				items.push(`<li>${renderInline(itemText)}</li>`);
+				items.push(`<li>${renderInline(itemText, options)}</li>`);
 				i++;
 			}
 			blocks.push(`<ul>\n${items.join("\n")}\n</ul>`);
@@ -152,7 +211,7 @@ export function markdownToHtml(body: string): string {
 			const items: string[] = [];
 			while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
 				const itemText = lines[i].trim().replace(/^\d+\.\s+/, "");
-				items.push(`<li>${renderInline(itemText)}</li>`);
+				items.push(`<li>${renderInline(itemText, options)}</li>`);
 				i++;
 			}
 			blocks.push(`<ol>\n${items.join("\n")}\n</ol>`);
@@ -175,7 +234,10 @@ export function markdownToHtml(body: string): string {
 			) {
 				break;
 			}
-			paraLines.push(renderInline(cur));
+			const rendered = renderInline(cur, options);
+			if (rendered.trim()) {
+				paraLines.push(rendered);
+			}
 			i++;
 		}
 		if (paraLines.length > 0) {

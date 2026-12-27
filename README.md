@@ -1,19 +1,21 @@
 # Publish to WordPress
 
-Publish the active Obsidian note as a **WordPress draft** in one click — directly via the native WordPress REST API, or through a custom webhook (e.g. **n8n**, Make, Zapier).
+Publish — and update — your Obsidian notes on **WordPress** in one click, directly via the native WordPress REST API or through a custom webhook (e.g. **n8n**, Make, Zapier).
 
 No WordPress plugin to install. Works on **desktop and mobile**.
 
 ![Publish to WordPress workflow: Obsidian note to WordPress draft in 1 click](docs/demo-workflow.png)
 
-## Why use this plugin?
+## Features
 
 - **Zero setup on WordPress**: uses WordPress's built-in **Application Passwords** over HTTPS — nothing extra to install on your site.
-- **Whole note or section marker**: publishes the entire note out of the box (frontmatter stripped), or only the content after an optional marker line if you keep private draft notes at the top.
+- **Create & update without duplicates**: saves `wp_post_id` into your note's frontmatter on first publish so re-publishing updates the existing post instead of creating a duplicate (without accidentally unpublishing live posts).
+- **Automatic featured + inline images**: uploads the featured image (`image:` or first embedded image) **and** all inline embedded images (`![[screenshot.png|alt]]`) directly to the WordPress Media Library and rewrites them as clean `<figure><img></figure>` HTML.
+- **Multiple WordPress site profiles**: route notes automatically to different WordPress sites by **folder**, **tag**, or explicit `wp_site` frontmatter.
+- **Full WordPress metadata from frontmatter**: title, slug, excerpt, status (`draft`, `publish`, `pending`, `private`), categories, tags (auto-resolved or created), and Yoast / Rank Math SEO fields.
 - **Clean Markdown → HTML conversion**: headings, bold, italic, strikethrough, links, wikilinks (converted to clean text), bullet & numbered lists, quotes, inline code, and fenced code blocks.
-- **Automatic featured image**: reads `image:` from frontmatter or picks the first embedded image (`![[cover.png]]`) and uploads it straight to the WordPress Media Library.
-- **Built-in connection test**: verify your URL, username, and Application Password directly from settings.
-- **Optional webhook mode**: send a structured JSON payload (including base64 image) to **n8n** or any custom pipeline for multi-target publishing or scheduling.
+- **Whole note or optional marker**: publishes the full note out of the box (frontmatter stripped), or only content after a configurable marker line.
+- **Built-in connection test** + optional **custom webhook** mode for n8n/automation pipelines.
 
 ---
 
@@ -35,21 +37,47 @@ Open **Settings → Publish to WordPress**:
 - **Application password**: the password generated in step 1 (with or without spaces)
 - Click **Test connection** to confirm everything works.
 
-### 3. Publish a note as a draft
-Open any note and click the **ribbon upload icon → Draft to WordPress** (or run the command *Publish current note as draft*).
+### 3. Publish or update a note
+Open any note and click the **ribbon upload icon → Publish / update WordPress draft** (or run the command *Publish current note as draft (or update existing post)*).
 
-A new draft appears in your WordPress admin, ready to review and publish.
+- First click: creates a draft in WordPress and writes `wp_post_id` into your note's frontmatter.
+- Subsequent clicks: updates that exact WordPress post in place (preserving its current WordPress status unless you set `wp_status` in frontmatter).
 
 ---
 
-## Frontmatter & formatting
+## Multiple WordPress sites
 
-| Property / Setting | Behavior |
-|---|---|
-| `wp_title` (frontmatter) | Custom post title. Falls back to the note's file name if omitted. |
-| `image` (frontmatter) | Featured image (e.g. `cover.png` or `[[cover.png]]`). Falls back to the first embedded image `![[...]]` in the note. |
-| `targets` (frontmatter) | Target list sent in **Queue** action (webhook mode only; legacy `cibles` is also supported). |
-| **Body start marker** (setting) | Optional. Leave empty to publish the whole note. Set a line such as `**Final post:**` to publish only what follows it. |
+Under **Settings → Publish to WordPress → Additional WordPress sites**, click **+ Add site profile** to configure extra sites.
+
+When publishing a note, the target site is chosen in this priority order:
+1. Explicit frontmatter `wp_site: <profile name>` (use `default` to force the default site)
+2. Longest matching **Auto-match folder** (e.g. `Blog/Tech`)
+3. Matching **Auto-match tag** (e.g. `#tech`)
+4. **Default WordPress site**
+
+---
+
+## Frontmatter reference
+
+All properties are optional:
+
+| Property | Example | Behavior |
+|---|---|---|
+| `wp_title` | `"My Article"` | Custom post title (falls back to the file name). |
+| `wp_post_id` | `412` | Set automatically after first publish; enables in-place updates on subsequent clicks. |
+| `wp_site` | `"tech-blog"` | Target a specific WordPress site profile by name. |
+| `wp_status` | `draft` / `publish` / `pending` / `private` | Post status. Defaults to `draft` on create; preserved on update if omitted. |
+| `wp_slug` | `"my-article"` | Custom URL slug. |
+| `wp_excerpt` | `"Short summary..."` | Post excerpt. |
+| `wp_categories` | `[Guides, Obsidian]` or `"Guides, Obsidian"` | Category names (resolved or created automatically) or numeric IDs. |
+| `wp_tags` | `[obsidian, wordpress]` | Tag names (resolved or created automatically) or numeric IDs. |
+| `image` | `cover.png` or `[[cover.png]]` | Featured image (falls back to the first embedded image `![[...]]` in the note). |
+| `wp_seo_title` | `"SEO Title"` | Maps to Yoast (`_yoast_wpseo_title`) and Rank Math (`rank_math_title`) post meta. |
+| `wp_seo_description` | `"Meta description..."` | Maps to Yoast (`_yoast_wpseo_metadesc`) and Rank Math (`rank_math_description`). |
+| `wp_seo_keyword` | `"obsidian wordpress"` | Maps to Yoast (`_yoast_wpseo_focuskw`) and Rank Math (`rank_math_focus_keyword`). |
+| `targets` | `[blog, newsletter]` | Target list sent in **Queue** action (webhook mode only; legacy `cibles` is also supported). |
+
+> **Note on Yoast / Rank Math meta fields**: WordPress only writes custom `meta` keys over REST when those keys are registered with `show_in_rest => true` on your WordPress site (Rank Math Pro / REST API module or a small `register_post_meta` snippet). If not exposed, WordPress safely ignores `meta` and still publishes the post.
 
 ---
 
@@ -57,7 +85,7 @@ A new draft appears in your WordPress admin, ready to review and publish.
 
 Switch **Backend** to `Custom webhook (n8n…)` and set your endpoint URL(s). The plugin sends a `POST` request with a JSON payload:
 
-- **Draft action** → `{ title, content, status: "draft", image_b64?, image_name?, image_mime? }`
+- **Draft action** → `{ title, content, status, wp_post_id?, slug?, excerpt?, categories?, tags?, image_b64?, image_name?, image_mime? }`
 - **Queue action** → `{ targets, wp_title, wp_content, image_b64?, image_name?, image_mime? }`
 
 ---
@@ -83,14 +111,9 @@ Authentication was rejected by WordPress. Two common causes:
 
 ---
 
-## Feedback & Roadmap
+## Feedback & Issues
 
-Have a bug to report or a feature you'd love to see? [Open an issue](https://github.com/DevidCode/obsidian-publish-to-wordpress/issues) or add a 👍 reaction on existing feature proposals so I know what to build next:
-
-- Update an existing WordPress post instead of creating a new draft every time
-- Upload all inline embedded images (`![[...]]`) inside the post body
-- Multiple WordPress site profiles (per folder or tag)
-- Categories, tags, excerpt, and Yoast / Rank Math fields from frontmatter
+Found a bug or have an idea for the next version? [Open an issue on GitHub](https://github.com/DevidCode/obsidian-publish-to-wordpress/issues).
 
 ## Support
 
