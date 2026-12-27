@@ -45,6 +45,16 @@ function convertInlineHtml(html: string): string {
 	return decodeEntities(out.replace(/<[^>]+>/g, ""));
 }
 
+function collectMatches(input: string, regex: RegExp): string[] {
+	const results: string[] = [];
+	const re = new RegExp(regex.source, regex.flags);
+	let match: RegExpExecArray | null;
+	while ((match = re.exec(input)) !== null) {
+		results.push(match[1] ?? "");
+	}
+	return results;
+}
+
 export function htmlToMarkdown(rawHtml: string): string {
 	let html = rawHtml.replace(/\r\n/g, "\n");
 
@@ -56,16 +66,16 @@ export function htmlToMarkdown(rawHtml: string): string {
 	html = html.replace(/<pre[^>]*>\s*<code[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi, (_m, code: string) => {
 		const idx = codeBlocks.length;
 		codeBlocks.push(`\n\n\`\`\`\n${decodeEntities(code).trimEnd()}\n\`\`\`\n\n`);
-		return `\u0000CODEBLK${idx}\u0000`;
+		return `%%PTW_CODEBLK_${idx}%%`;
 	});
 
 	// Tables
 	html = html.replace(/<table[^>]*>([\s\S]*?)<\/table>/gi, (_m, inner: string) => {
-		const rowMatches = [...inner.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)];
-		if (rowMatches.length === 0) return "";
-		const parsedRows = rowMatches.map((r) =>
-			[...r[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((c) =>
-				convertInlineHtml(c[1]).replace(/\n+/g, " ").trim()
+		const rowInnerList = collectMatches(inner, /<tr[^>]*>([\s\S]*?)<\/tr>/gi);
+		if (rowInnerList.length === 0) return "";
+		const parsedRows = rowInnerList.map((rowInner) =>
+			collectMatches(rowInner, /<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi).map((cell) =>
+				convertInlineHtml(cell).replace(/\n+/g, " ").trim()
 			)
 		);
 		const header = parsedRows[0];
@@ -107,15 +117,15 @@ export function htmlToMarkdown(rawHtml: string): string {
 
 	// Ordered lists
 	html = html.replace(/<ol[^>]*>([\s\S]*?)<\/ol>/gi, (_m, inner: string) => {
-		const items = [...inner.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
-		const md = items.map((it, idx) => `${idx + 1}. ${convertInlineHtml(it[1]).trim()}`).join("\n");
+		const items = collectMatches(inner, /<li[^>]*>([\s\S]*?)<\/li>/gi);
+		const md = items.map((it, idx) => `${idx + 1}. ${convertInlineHtml(it).trim()}`).join("\n");
 		return `\n\n${md}\n\n`;
 	});
 
 	// Unordered lists
 	html = html.replace(/<ul[^>]*>([\s\S]*?)<\/ul>/gi, (_m, inner: string) => {
-		const items = [...inner.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
-		const md = items.map((it) => `- ${convertInlineHtml(it[1]).trim()}`).join("\n");
+		const items = collectMatches(inner, /<li[^>]*>([\s\S]*?)<\/li>/gi);
+		const md = items.map((it) => `- ${convertInlineHtml(it).trim()}`).join("\n");
 		return `\n\n${md}\n\n`;
 	});
 
@@ -129,7 +139,7 @@ export function htmlToMarkdown(rawHtml: string): string {
 	html = convertInlineHtml(html);
 
 	// Restore code blocks
-	html = html.replace(/\u0000CODEBLK(\d+)\u0000/g, (_m, idx: string) => codeBlocks[Number(idx)] ?? "");
+	html = html.replace(/%%PTW_CODEBLK_(\d+)%%/g, (_m, idx: string) => codeBlocks[Number(idx)] ?? "");
 
 	// Clean excess whitespace
 	return html

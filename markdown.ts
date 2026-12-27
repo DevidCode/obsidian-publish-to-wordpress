@@ -122,7 +122,7 @@ function renderInline(text: string, options?: MarkdownRenderOptions): string {
 	const pushToken = (html: string): string => {
 		const idx = tokens.length;
 		tokens.push(html);
-		return `\u0000TOK${idx}\u0000`;
+		return `%%PTW_TOK_${idx}%%`;
 	};
 
 	// 1. Protect inline code spans first so formatting inside code is untouched.
@@ -167,7 +167,7 @@ function renderInline(text: string, options?: MarkdownRenderOptions): string {
 	out = out.replace(/~~([^~]+)~~/g, "<del>$1</del>");
 
 	// Restore protected HTML tokens (inline code and resolved images).
-	out = out.replace(/\u0000TOK(\d+)\u0000/g, (_m, idx: string) => tokens[Number(idx)] ?? "");
+	out = out.replace(/%%PTW_TOK_(\d+)%%/g, (_m, idx: string) => tokens[Number(idx)] ?? "");
 
 	return out;
 }

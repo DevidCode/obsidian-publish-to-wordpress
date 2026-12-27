@@ -1,0 +1,15 @@
+/* Publish to WordPress — Modal styles */
+
+.ptw-whatsnew-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid var(--background-modifier-border);
+	gap: 12px;
+}
+
+.ptw-whatsnew-links {
+	font-size: 0.85em;
+}

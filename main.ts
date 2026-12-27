@@ -503,14 +503,17 @@ export default class PublishToWordPressPlugin extends Plugin {
 			new Notice(message, 6000);
 			return;
 		}
-		const frag = document.createDocumentFragment();
-		frag.appendText(message + " ");
-		const a = document.createElement("a");
-		a.href = editUrl;
-		a.textContent = "Open in WordPress ↗";
-		a.target = "_blank";
-		a.rel = "noopener noreferrer";
-		frag.appendChild(a);
+		const frag = createFragment((el) => {
+			el.appendText(message + " ");
+			el.createEl("a", {
+				text: "Open in WordPress ↗",
+				href: editUrl,
+				attr: {
+					target: "_blank",
+					rel: "noopener noreferrer",
+				},
+			});
+		});
 		new Notice(frag, 9000);
 	}
 
@@ -1429,16 +1432,9 @@ class PublishReleaseNotesModal extends Modal {
 				})
 			);
 
-		const footer = contentEl.createDiv();
-		footer.style.display = "flex";
-		footer.style.alignItems = "center";
-		footer.style.justifyContent = "space-between";
-		footer.style.marginTop = "16px";
-		footer.style.paddingTop = "12px";
-		footer.style.borderTop = "1px solid var(--background-modifier-border)";
+		const footer = contentEl.createDiv({ cls: "ptw-whatsnew-footer" });
 
-		const links = footer.createDiv();
-		links.style.fontSize = "0.85em";
+		const links = footer.createDiv({ cls: "ptw-whatsnew-links" });
 		const gh = links.createEl("a", {
 			text: "Feedback & ideas (GitHub)",
 			href: "https://github.com/DevidCode/obsidian-publish-to-wordpress/issues",
