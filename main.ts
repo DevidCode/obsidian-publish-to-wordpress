@@ -19,6 +19,7 @@ import {
 	ResolvedMediaInfo,
 } from "./markdown";
 import { htmlToMarkdown, sanitizeFilename } from "./html_to_markdown";
+import { getPublishReleaseNote } from "./release_notes";
 import {
 	WordPressSiteProfile,
 	ResolvedSite,
@@ -44,6 +45,8 @@ interface PublishSettings {
 	confirmBeforePublish: boolean;
 	importFolder: string;
 	mediaIndex: Record<string, CachedMediaEntry>;
+	showReleaseNotes: boolean;
+	lastSeenVersion: string;
 	webhookDraftUrl: string;
 	webhookQueueUrl: string;
 	postFinalMarker: string;
@@ -60,6 +63,8 @@ const DEFAULT_SETTINGS: PublishSettings = {
 	confirmBeforePublish: false,
 	importFolder: "WordPress Imports",
 	mediaIndex: {},
+	showReleaseNotes: true,
+	lastSeenVersion: "",
 	webhookDraftUrl: "",
 	webhookQueueUrl: "",
 	postFinalMarker: "",
@@ -179,7 +184,32 @@ export default class PublishToWordPressPlugin extends Plugin {
 			callback: () => this.queueTargets(),
 		});
 
+		this.addCommand({
+			id: "show-whats-new",
+			name: "Show What's New (release notes)",
+			callback: () => this.openReleaseNotesModal(),
+		});
+
 		this.addSettingTab(new PublishSettingTab(this.app, this));
+
+		this.app.workspace.onLayoutReady(() => {
+			void this.maybeShowReleaseNotes();
+		});
+	}
+
+	private async maybeShowReleaseNotes() {
+		const ver = this.manifest.version;
+		if (!this.settings.showReleaseNotes) return;
+		if (this.settings.lastSeenVersion === ver) return;
+		if (!getPublishReleaseNote(ver)) return;
+
+		this.settings.lastSeenVersion = ver;
+		await this.saveSettings();
+		this.openReleaseNotesModal();
+	}
+
+	openReleaseNotesModal() {
+		new PublishReleaseNotesModal(this.app, this).open();
 	}
 
 	async loadSettings() {
@@ -1349,5 +1379,87 @@ class PublishSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 					})
 			);
+
+		new Setting(containerEl)
+			.setName("Show What's New after updates")
+			.setDesc("Display a summary modal once after updating Publish to WordPress.")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.showReleaseNotes).onChange(async (v) => {
+					this.plugin.settings.showReleaseNotes = v;
+					await this.plugin.saveSettings();
+				})
+			);
+	}
+}
+
+class PublishReleaseNotesModal extends Modal {
+	constructor(app: App, private plugin: PublishToWordPressPlugin) {
+		super(app);
+	}
+
+	onOpen() {
+		const { contentEl } = this;
+		contentEl.empty();
+
+		const ver = this.plugin.manifest.version;
+		const note = getPublishReleaseNote(ver);
+
+		contentEl.createEl("h2", { text: `✨ Publish to WordPress v${ver} — What's New` });
+
+		if (note) {
+			contentEl.createEl("h3", { text: "Why this update matters" });
+			const benUl = contentEl.createEl("ul");
+			for (const line of note.benefits) benUl.createEl("li", { text: line });
+
+			contentEl.createEl("h3", { text: "How to set it up & use it" });
+			const howOl = contentEl.createEl("ol");
+			for (const line of note.howTo) howOl.createEl("li", { text: line });
+
+			contentEl.createEl("h3", { text: "New in this release" });
+			const sumUl = contentEl.createEl("ul");
+			for (const line of note.summary) sumUl.createEl("li", { text: line });
+		}
+
+		new Setting(contentEl)
+			.setName("Show release notes once after future updates")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.showReleaseNotes).onChange(async (v) => {
+					this.plugin.settings.showReleaseNotes = v;
+					await this.plugin.saveSettings();
+				})
+			);
+
+		const footer = contentEl.createDiv();
+		footer.style.display = "flex";
+		footer.style.alignItems = "center";
+		footer.style.justifyContent = "space-between";
+		footer.style.marginTop = "16px";
+		footer.style.paddingTop = "12px";
+		footer.style.borderTop = "1px solid var(--background-modifier-border)";
+
+		const links = footer.createDiv();
+		links.style.fontSize = "0.85em";
+		const gh = links.createEl("a", {
+			text: "Feedback & ideas (GitHub)",
+			href: "https://github.com/DevidCode/obsidian-publish-to-wordpress/issues",
+		});
+		gh.target = "_blank";
+		gh.rel = "noopener noreferrer";
+
+		links.createSpan({ text: " · " });
+
+		const kofi = links.createEl("a", {
+			text: "Support on Ko-fi",
+			href: "https://ko-fi.com/devidcode",
+		});
+		kofi.target = "_blank";
+		kofi.rel = "noopener noreferrer";
+
+		const closeBtn = footer.createEl("button", { text: "Got it", cls: "mod-cta" });
+		closeBtn.addEventListener("click", () => this.close());
+	}
+
+	onClose() {
+		this.contentEl.empty();
 	}
 }
