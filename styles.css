@@ -1,15 +1,52 @@
 /* Publish to WordPress — Modal styles */
 
+.ptw-whatsnew-support {
+	margin: 10px 0 14px;
+	padding: 12px 14px;
+	border-radius: 10px;
+	border: 1px solid color-mix(in srgb, #2faee0 40%, var(--background-modifier-border));
+	background: color-mix(in srgb, #2faee0 10%, var(--background-secondary));
+}
+
+.ptw-whatsnew-support-text {
+	margin: 0 0 10px;
+	font-size: 0.92em;
+	line-height: 1.4;
+}
+
+.ptw-whatsnew-support-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 14px;
+}
+
+.ptw-whatsnew-kofi-btn {
+	display: inline-flex;
+	align-items: center;
+	padding: 6px 14px;
+	border-radius: 999px;
+	background: #2faee0;
+	color: #ffffff !important;
+	font-weight: 600;
+	font-size: 0.9em;
+	text-decoration: none !important;
+}
+
+.ptw-whatsnew-kofi-btn:hover {
+	filter: brightness(1.08);
+}
+
+.ptw-whatsnew-secondary-link {
+	font-size: 0.88em;
+}
+
 .ptw-whatsnew-footer {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
+	justify-content: flex-end;
 	margin-top: 16px;
 	padding-top: 12px;
 	border-top: 1px solid var(--background-modifier-border);
 	gap: 12px;
-}
-
-.ptw-whatsnew-links {
-	font-size: 0.85em;
 }

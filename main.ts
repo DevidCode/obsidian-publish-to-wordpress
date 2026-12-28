@@ -1409,6 +1409,36 @@ class PublishReleaseNotesModal extends Modal {
 
 		contentEl.createEl("h2", { text: `✨ Publish to WordPress v${ver} — What's New` });
 
+		const support = contentEl.createDiv({ cls: "ptw-whatsnew-support" });
+		support.createEl("p", {
+			cls: "ptw-whatsnew-support-text",
+			text: "This plugin is free and open source. If it saves you time, you can support development:",
+		});
+		const actions = support.createDiv({ cls: "ptw-whatsnew-support-actions" });
+		const kofi = actions.createEl("a", {
+			text: "Support on Ko-fi",
+			cls: "ptw-whatsnew-kofi-btn",
+			href: "https://ko-fi.com/devidcode",
+		});
+		kofi.target = "_blank";
+		kofi.rel = "noopener noreferrer";
+
+		const yt = actions.createEl("a", {
+			text: "YouTube @DevidCode",
+			cls: "ptw-whatsnew-secondary-link",
+			href: "https://www.youtube.com/@DevidCode",
+		});
+		yt.target = "_blank";
+		yt.rel = "noopener noreferrer";
+
+		const gh = actions.createEl("a", {
+			text: "Feedback & ideas (GitHub)",
+			cls: "ptw-whatsnew-secondary-link",
+			href: "https://github.com/DevidCode/obsidian-publish-to-wordpress/issues",
+		});
+		gh.target = "_blank";
+		gh.rel = "noopener noreferrer";
+
 		if (note) {
 			contentEl.createEl("h3", { text: "Why this update matters" });
 			const benUl = contentEl.createEl("ul");
@@ -1433,24 +1463,6 @@ class PublishReleaseNotesModal extends Modal {
 			);
 
 		const footer = contentEl.createDiv({ cls: "ptw-whatsnew-footer" });
-
-		const links = footer.createDiv({ cls: "ptw-whatsnew-links" });
-		const gh = links.createEl("a", {
-			text: "Feedback & ideas (GitHub)",
-			href: "https://github.com/DevidCode/obsidian-publish-to-wordpress/issues",
-		});
-		gh.target = "_blank";
-		gh.rel = "noopener noreferrer";
-
-		links.createSpan({ text: " · " });
-
-		const kofi = links.createEl("a", {
-			text: "Support on Ko-fi",
-			href: "https://ko-fi.com/devidcode",
-		});
-		kofi.target = "_blank";
-		kofi.rel = "noopener noreferrer";
-
 		const closeBtn = footer.createEl("button", { text: "Got it", cls: "mod-cta" });
 		closeBtn.addEventListener("click", () => this.close());
 	}
