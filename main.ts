@@ -1206,18 +1206,21 @@ class PublishSettingTab extends PluginSettingTab {
 										});
 									})
 								)
-								.addButton((b) =>
-									b
-										.setButtonText("Remove")
-										.setDestructive()
-										.onClick(async () => {
-											this.plugin.settings.sites.splice(index, 1);
-											await this.plugin.saveSettings();
-											if (requireApiVersion("1.13.0")) {
-												this.update();
-											}
-										})
-								);
+								.addButton((b) => {
+									b.setButtonText("Remove");
+									if (requireApiVersion("1.13.0")) {
+										b.setDestructive();
+									} else {
+										b.buttonEl.addClass("mod-warning");
+									}
+									b.onClick(async () => {
+										this.plugin.settings.sites.splice(index, 1);
+										await this.plugin.saveSettings();
+										if (requireApiVersion("1.13.0")) {
+											this.update();
+										}
+									});
+								});
 						},
 					},
 					{
