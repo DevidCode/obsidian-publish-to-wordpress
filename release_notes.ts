@@ -55,5 +55,5 @@ export const PUBLISH_RELEASE_NOTES: Record<string, PublishReleaseNote> = {
 };
 
 export function getPublishReleaseNote(version: string): PublishReleaseNote | null {
-	return PUBLISH_RELEASE_NOTES[version] ?? null;
+	return PUBLISH_RELEASE_NOTES[version] ?? Object.values(PUBLISH_RELEASE_NOTES)[0] ?? null;
 }
