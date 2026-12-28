@@ -162,7 +162,7 @@ function renderInline(text: string, options?: MarkdownRenderOptions): string {
 	out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 	out = out.replace(/__([^_]+)__/g, "<strong>$1</strong>");
 	out = out.replace(/\*\(([^*]*)\)\*/g, "<em>($1)</em>");
-	out = out.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<em>$1</em>");
+	out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
 	out = out.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
 	out = out.replace(/~~([^~]+)~~/g, "<del>$1</del>");
 

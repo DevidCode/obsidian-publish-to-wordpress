@@ -12,6 +12,7 @@ import {
 	arrayBufferToBase64,
 	getAllTags,
 	normalizePath,
+	requireApiVersion,
 } from "obsidian";
 import {
 	extractBody,
@@ -283,17 +284,20 @@ export default class PublishToWordPressPlugin extends Plugin {
 
 		let cibles: string[] = [];
 		const rawTargets: unknown = fm.targets ?? fm.cibles;
-		if (rawTargets) {
-			cibles = Array.isArray(rawTargets)
-				? rawTargets.map(String)
-				: [String(rawTargets)];
+		if (Array.isArray(rawTargets)) {
+			cibles = rawTargets
+				.filter((t): t is string | number | boolean => typeof t === "string" || typeof t === "number" || typeof t === "boolean")
+				.map(String);
+		} else if (typeof rawTargets === "string" || typeof rawTargets === "number" || typeof rawTargets === "boolean") {
+			cibles = [String(rawTargets)];
 		}
 
 		const inlineImageTargets = extractInlineImageNames(rawBody);
 
-		let imageName: string | null = fm.image
-			? String(fm.image).replace(/^\[\[|\]\]$/g, "")
-			: null;
+		let imageName: string | null =
+			typeof fm.image === "string" && fm.image
+				? fm.image.replace(/^\[\[|\]\]$/g, "")
+				: null;
 		if (!imageName && inlineImageTargets.length > 0) {
 			imageName = inlineImageTargets[0];
 		} else if (!imageName) {
@@ -1137,11 +1141,15 @@ class PublishSettingTab extends PluginSettingTab {
 			"webhookDraftUrl",
 			"webhookQueueUrl",
 		]);
-		const nextVal = trimmedKeys.has(key) ? String(value ?? "").trim() : value;
+		const nextVal = trimmedKeys.has(key)
+			? (typeof value === "string" ? value.trim() : "")
+			: value;
 		(this.plugin.settings as unknown as Record<string, unknown>)[key] = nextVal;
 		await this.plugin.saveSettings();
 		if (key === "backend") {
-			this.update();
+			if (requireApiVersion("1.13.0")) {
+				this.update();
+			}
 		}
 	}
 
@@ -1167,7 +1175,9 @@ class PublishSettingTab extends PluginSettingTab {
 								tagMatch: "",
 							});
 							await this.plugin.saveSettings();
-							this.update();
+							if (requireApiVersion("1.13.0")) {
+								this.update();
+							}
 						})
 					);
 				},
@@ -1203,7 +1213,9 @@ class PublishSettingTab extends PluginSettingTab {
 										.onClick(async () => {
 											this.plugin.settings.sites.splice(index, 1);
 											await this.plugin.saveSettings();
-											this.update();
+											if (requireApiVersion("1.13.0")) {
+												this.update();
+											}
 										})
 								);
 						},
@@ -1384,7 +1396,9 @@ class PublishSettingTab extends PluginSettingTab {
 									this.plugin.settings.mediaIndex = {};
 									await this.plugin.saveSettings();
 									new Notice("Uploaded image cache cleared.");
-									this.update();
+									if (requireApiVersion("1.13.0")) {
+										this.update();
+									}
 								})
 							);
 						},

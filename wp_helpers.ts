@@ -85,6 +85,7 @@ export function normalizeWpDate(value: unknown): string | undefined {
 	if (value instanceof Date && !Number.isNaN(value.getTime())) {
 		return value.toISOString().slice(0, 19);
 	}
+	if (typeof value !== "string" && typeof value !== "number") return undefined;
 	const s = String(value).trim();
 	if (!s) return undefined;
 	if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
@@ -119,12 +120,12 @@ export function parseWordPressFrontmatter(
 	fm: Record<string, unknown>
 ): WordPressFrontmatterMeta {
 	let postId: number | undefined;
+	const rawPostId = fm.wp_post_id;
 	if (
-		fm.wp_post_id !== undefined &&
-		fm.wp_post_id !== null &&
-		String(fm.wp_post_id).trim() !== ""
+		(typeof rawPostId === "number" ||
+			(typeof rawPostId === "string" && rawPostId.trim() !== ""))
 	) {
-		const parsed = Number(fm.wp_post_id);
+		const parsed = Number(rawPostId);
 		if (Number.isInteger(parsed) && parsed > 0) {
 			postId = parsed;
 		}
