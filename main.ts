@@ -4,6 +4,7 @@ import {
 	Plugin,
 	PluginSettingTab,
 	Setting,
+	SettingDefinitionItem,
 	Notice,
 	TFile,
 	Menu,
@@ -1123,7 +1124,319 @@ class PublishSettingTab extends PluginSettingTab {
 		this.plugin = plugin;
 	}
 
+	getControlValue(key: string): unknown {
+		return this.plugin.settings[key as keyof PublishSettings];
+	}
+
+	async setControlValue(key: string, value: unknown): Promise<void> {
+		const trimmedKeys = new Set([
+			"wpSiteUrl",
+			"wpUsername",
+			"wpAppPassword",
+			"importFolder",
+			"webhookDraftUrl",
+			"webhookQueueUrl",
+		]);
+		const nextVal = trimmedKeys.has(key) ? String(value ?? "").trim() : value;
+		(this.plugin.settings as unknown as Record<string, unknown>)[key] = nextVal;
+		await this.plugin.saveSettings();
+		if (key === "backend") {
+			this.update();
+		}
+	}
+
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		const isWp = () => this.plugin.settings.backend === "wordpress";
+		const isWebhook = () => this.plugin.settings.backend === "webhook";
+		const cachedCount = Object.keys(this.plugin.settings.mediaIndex).length;
+
+		const siteItems: SettingDefinitionItem[] = [
+			{
+				name: "Additional WordPress sites",
+				desc: "Route notes to different WordPress sites automatically by folder, tag, or wp_site frontmatter.",
+				render: (setting) => {
+					setting.addButton((b) =>
+						b.setButtonText("+ Add site profile").onClick(async () => {
+							this.plugin.settings.sites.push({
+								id: String(Date.now()),
+								name: `Site ${this.plugin.settings.sites.length + 1}`,
+								url: "",
+								username: "",
+								appPassword: "",
+								folderPrefix: "",
+								tagMatch: "",
+							});
+							await this.plugin.saveSettings();
+							this.update();
+						})
+					);
+				},
+			},
+		];
+
+		this.plugin.settings.sites.forEach((profile, index) => {
+			const siteLabel = profile.name || `Site ${index + 1}`;
+			siteItems.push({
+				type: "group",
+				heading: siteLabel,
+				visible: isWp,
+				items: [
+					{
+						name: "Site actions",
+						searchable: false,
+						render: (setting) => {
+							setting
+								.addButton((b) =>
+									b.setButtonText("Test").onClick(async () => {
+										await this.plugin.testWordPressConnection({
+											name: profile.name || `Site ${index + 1}`,
+											url: profile.url,
+											username: profile.username,
+											appPassword: profile.appPassword,
+										});
+									})
+								)
+								.addButton((b) =>
+									b
+										.setButtonText("Remove")
+										.setDestructive()
+										.onClick(async () => {
+											this.plugin.settings.sites.splice(index, 1);
+											await this.plugin.saveSettings();
+											this.update();
+										})
+								);
+						},
+					},
+					{
+						name: "Profile name",
+						desc: "Used with wp_site in frontmatter (e.g. tech-blog).",
+						render: (setting) => {
+							setting.addText((t) =>
+								t.setValue(profile.name).onChange(async (v) => {
+									profile.name = v.trim();
+									await this.plugin.saveSettings();
+								})
+							);
+						},
+					},
+					{
+						name: "Site URL",
+						render: (setting) => {
+							setting.addText((t) =>
+								t
+									.setPlaceholder("https://other-site.com")
+									.setValue(profile.url)
+									.onChange(async (v) => {
+										profile.url = v.trim();
+										await this.plugin.saveSettings();
+									})
+							);
+						},
+					},
+					{
+						name: "Username",
+						render: (setting) => {
+							setting.addText((t) =>
+								t.setValue(profile.username).onChange(async (v) => {
+									profile.username = v.trim();
+									await this.plugin.saveSettings();
+								})
+							);
+						},
+					},
+					{
+						name: "Application password",
+						render: (setting) => {
+							setting.addText((t) => {
+								t.setValue(profile.appPassword).onChange(async (v) => {
+									profile.appPassword = v.trim();
+									await this.plugin.saveSettings();
+								});
+								t.inputEl.type = "password";
+							});
+						},
+					},
+					{
+						name: "Auto-match folder (optional)",
+						desc: "Notes inside this vault folder publish here (e.g. Blog/Tech).",
+						render: (setting) => {
+							setting.addText((t) =>
+								t
+									.setPlaceholder("Blog/Tech")
+									.setValue(profile.folderPrefix)
+									.onChange(async (v) => {
+										profile.folderPrefix = v.trim();
+										await this.plugin.saveSettings();
+									})
+							);
+						},
+					},
+					{
+						name: "Auto-match tag (optional)",
+						desc: "Notes with this tag publish here (e.g. #tech).",
+						render: (setting) => {
+							setting.addText((t) =>
+								t
+									.setPlaceholder("#tech")
+									.setValue(profile.tagMatch)
+									.onChange(async (v) => {
+										profile.tagMatch = v.trim();
+										await this.plugin.saveSettings();
+									})
+							);
+						},
+					},
+				],
+			});
+		});
+
+		return [
+			{
+				name: "Backend",
+				desc: "How notes are published.",
+				control: {
+					type: "dropdown",
+					key: "backend",
+					options: {
+						wordpress: "WordPress (direct REST)",
+						webhook: "Custom webhook (n8n…)",
+					},
+				},
+			},
+			{
+				type: "group",
+				heading: "Default WordPress site",
+				visible: isWp,
+				items: [
+					{
+						name: "WordPress site URL",
+						desc: "e.g. https://example.com",
+						control: { type: "text", key: "wpSiteUrl" },
+					},
+					{
+						name: "Username",
+						control: { type: "text", key: "wpUsername" },
+					},
+					{
+						name: "Application password",
+						desc: "WordPress → Users → Profile → Application Passwords.",
+						render: (setting) => {
+							setting.addText((t) => {
+								t.setValue(this.plugin.settings.wpAppPassword).onChange(
+									async (v) => {
+										this.plugin.settings.wpAppPassword = v.trim();
+										await this.plugin.saveSettings();
+									}
+								);
+								t.inputEl.type = "password";
+							});
+						},
+					},
+					{
+						name: "Test connection",
+						desc: "Verify your WordPress URL, username and Application Password.",
+						render: (setting) => {
+							setting.addButton((b) =>
+								b.setButtonText("Test connection").onClick(async () => {
+									await this.plugin.testWordPressConnection();
+								})
+							);
+						},
+					},
+				],
+			},
+			{
+				type: "group",
+				heading: "Publishing behavior",
+				visible: isWp,
+				items: [
+					{
+						name: "Use native Gutenberg blocks",
+						desc: "Wrap paragraphs, headings, lists, images, quotes, code, and tables in WordPress Gutenberg block markers.",
+						control: { type: "toggle", key: "gutenbergBlocks" },
+					},
+					{
+						name: "Upload inline embedded images",
+						desc: "Upload ![[image.png]] embeds to the WordPress Media Library (unchanged files are reused automatically).",
+						control: { type: "toggle", key: "uploadInlineImages" },
+					},
+					{
+						name: "Show preview modal before publishing",
+						desc: "Review target site, title, content type, status, and schedule date before sending.",
+						control: { type: "toggle", key: "confirmBeforePublish" },
+					},
+					{
+						name: "Default import folder",
+						desc: "Vault folder used when importing posts or pages from WordPress.",
+						control: {
+							type: "text",
+							key: "importFolder",
+							placeholder: "WordPress Imports",
+						},
+					},
+					{
+						name: "Uploaded image cache",
+						desc: `${cachedCount} image(s) cached to prevent duplicates in WordPress Media Library.`,
+						render: (setting) => {
+							setting.addButton((b) =>
+								b.setButtonText("Clear cache").onClick(async () => {
+									this.plugin.settings.mediaIndex = {};
+									await this.plugin.saveSettings();
+									new Notice("Uploaded image cache cleared.");
+									this.update();
+								})
+							);
+						},
+					},
+				],
+			},
+			...siteItems.map((item) =>
+				"type" in item ? item : { ...item, visible: isWp }
+			),
+			{
+				type: "group",
+				heading: "Custom webhook",
+				visible: isWebhook,
+				items: [
+					{
+						name: "Draft webhook URL",
+						control: { type: "text", key: "webhookDraftUrl" },
+					},
+					{
+						name: "Queue webhook URL",
+						control: { type: "text", key: "webhookQueueUrl" },
+					},
+				],
+			},
+			{
+				type: "group",
+				heading: "Content parsing",
+				items: [
+					{
+						name: "Body start marker (optional)",
+						desc: "Leave empty to publish the whole note. If set (e.g. **Final post:**), only content after this line is published.",
+						control: {
+							type: "text",
+							key: "postFinalMarker",
+							placeholder: "Leave empty for whole note",
+						},
+					},
+					{
+						name: "Show What's New after updates",
+						desc: "Display a summary modal once after updating Publish to WordPress.",
+						control: { type: "toggle", key: "showReleaseNotes" },
+					},
+				],
+			},
+		];
+	}
+
 	display(): void {
+		this.renderLegacy();
+	}
+
+	private renderLegacy(): void {
 		const { containerEl } = this;
 		containerEl.empty();
 
@@ -1138,7 +1451,7 @@ class PublishSettingTab extends PluginSettingTab {
 					.onChange(async (v) => {
 						this.plugin.settings.backend = v as "wordpress" | "webhook";
 						await this.plugin.saveSettings();
-						this.display();
+						this.renderLegacy();
 					})
 			);
 
@@ -1243,7 +1556,7 @@ class PublishSettingTab extends PluginSettingTab {
 						this.plugin.settings.mediaIndex = {};
 						await this.plugin.saveSettings();
 						new Notice("Uploaded image cache cleared.");
-						this.display();
+						this.renderLegacy();
 					})
 				);
 
@@ -1266,7 +1579,7 @@ class PublishSettingTab extends PluginSettingTab {
 							tagMatch: "",
 						});
 						await this.plugin.saveSettings();
-						this.display();
+						this.renderLegacy();
 					})
 				);
 
@@ -1284,16 +1597,15 @@ class PublishSettingTab extends PluginSettingTab {
 							});
 						})
 					)
-					.addButton((b) =>
-						b
-							.setButtonText("Remove")
-							.setWarning()
-							.onClick(async () => {
-								this.plugin.settings.sites.splice(index, 1);
-								await this.plugin.saveSettings();
-								this.display();
-							})
-					);
+					.addButton((b) => {
+						b.setButtonText("Remove");
+						b.buttonEl.addClass("mod-warning");
+						b.onClick(async () => {
+							this.plugin.settings.sites.splice(index, 1);
+							await this.plugin.saveSettings();
+							this.renderLegacy();
+						});
+					});
 
 				new Setting(containerEl)
 					.setName("Profile name")
@@ -1403,6 +1715,7 @@ class PublishReleaseNotesModal extends Modal {
 	onOpen() {
 		const { contentEl } = this;
 		contentEl.empty();
+		contentEl.addClass("ptw-whatsnew-modal");
 
 		const ver = this.plugin.manifest.version;
 		const note = getPublishReleaseNote(ver);
